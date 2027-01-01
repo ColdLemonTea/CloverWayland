@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install build dependencies and LLVM ${{ env.LLVM_VERSION }}
         run: |
@@ -46,7 +46,7 @@ jobs:
           wayland-scanner --version
 
       - name: Cache CloverNT SDK headers and __Cr libc++
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cache/clovernt-sdk/${{ env.CLOVERCORE_REF }}
@@ -82,7 +82,7 @@ jobs:
             -DCMAKE_C_COMPILER="clang-${LLVM_VERSION}" \
             -DCMAKE_CXX_COMPILER="clang++-${LLVM_VERSION}"
           cmake --build build-cmake -j"$(nproc)"
-          test -f build-cmake/CloverWayland.so
+          make verify-elf TARGET=build-cmake/CloverWayland.so
 
       - name: Package plugin archive
         run: |
@@ -94,7 +94,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: CloverWayland-linux-x64
           path: |
@@ -111,7 +111,7 @@ jobs:
       contents: write
     steps:
       - name: Download artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: CloverWayland-linux-x64
           path: release

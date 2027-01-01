@@ -47,7 +47,9 @@ add_library(CloverWayland SHARED
     src/clipboard_bridge.cpp
     src/x11_hooks.cpp
     src/main.cpp
+    "${GEN_DIR}/ext-data-control-v1-client-protocol.h"
     "${GEN_DIR}/ext-data-control-v1-client-protocol.c"
+    "${GEN_DIR}/wlr-data-control-unstable-v1-client-protocol.h"
     "${GEN_DIR}/wlr-data-control-unstable-v1-client-protocol.c"
 )
 
@@ -68,7 +70,11 @@ target_include_directories(CloverWayland PRIVATE
 )
 
 target_compile_options(CloverWayland PRIVATE
-    $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wpedantic -nostdinc++ -isystem "${LIBCXX_ROOT}/include/c++/v1">
+    $<$<COMPILE_LANGUAGE:CXX>:-Wall>
+    $<$<COMPILE_LANGUAGE:CXX>:-Wextra>
+    $<$<COMPILE_LANGUAGE:CXX>:-Wpedantic>
+    $<$<COMPILE_LANGUAGE:CXX>:-nostdinc++>
+    "$<$<COMPILE_LANGUAGE:CXX>:-isystem;${LIBCXX_ROOT}/include/c++/v1>"
 )
 
 target_compile_definitions(CloverWayland PRIVATE
