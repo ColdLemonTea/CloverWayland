@@ -68,13 +68,10 @@ BridgeSnapshot ClipboardBridge::snapshot() const {
     BridgeSnapshot snap;
     snap.running      = mRunning.load(std::memory_order_acquire);
     snap.nativeActive = mNativeActive.load(std::memory_order_acquire);
-    snap.copyCount    = mCopyCount.load(std::memory_order_relaxed);
-    snap.pasteCount   = mPasteCount.load(std::memory_order_relaxed);
     std::lock_guard lock(mStatusMutex);
-    snap.initFailed    = mInitFailed;
-    snap.protocol      = mProtocolName;
-    snap.lastError     = mLastError;
-    snap.lastCopyMimes = mLastCopyMimes;
+    snap.initFailed = mInitFailed;
+    snap.protocol   = mProtocolName;
+    snap.lastError  = mLastError;
     return snap;
 }
 
@@ -274,7 +271,6 @@ bool ClipboardBridge::onXConvertSelection(const PasteRequest& req) noexcept {
         }
     }
     if (queued) {
-        mPasteCount.fetch_add(1, std::memory_order_relaxed);
         wake();
     }
     return queued;
@@ -543,16 +539,15 @@ bool ClipboardBridge::filesExist() {
     if (paths.empty()) {
         return false;
     }
-    bool ok = true;
     for (const auto& path: paths) {
         if (::access(path.c_str(), R_OK) != 0) {
             if (mDebug.load(std::memory_order_relaxed)) {
-                log(LogSeverity::Debug, "Copied file missing on disk, skipping file URI offer: " + path);
+                log(LogSeverity::Debug, "Copied file missing on disk, skipping file URI offer");
             }
-            ok = false;
+            return false;
         }
     }
-    return ok;
+    return true;
 }
 
 void ClipboardBridge::onQqCopy(const std::uint32_t generation) {
@@ -609,19 +604,13 @@ void ClipboardBridge::onQqCopy(const std::uint32_t generation) {
     if (mWayland.setSource(offer) == 0) {
         const auto elapsedMs =
                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-        const std::string joined = offer.join();
-        mCopyCount.fetch_add(1, std::memory_order_relaxed);
-        {
-            std::lock_guard lock(mStatusMutex);
-            mLastCopyMimes = joined;
-        }
         char prefix[128];
         std::snprintf(prefix,
                       sizeof(prefix),
                       "QQ copied -> Wayland (%zu formats cached in %lld ms): ",
                       mCache.size(),
                       static_cast<long long>(elapsedMs));
-        log(LogSeverity::Info, std::string(prefix) + joined);
+        log(LogSeverity::Info, std::string(prefix) + offer.join());
     }
 }
 

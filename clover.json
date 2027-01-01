@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "type": "mixed",
   "author": "ColdLemonTea",
-  "description": "Linux native Wayland integration for QQNT (X11 clipboard bridge via ext-data-control-v1 / wlr-data-control-v1)",
+  "description": "Linux Wayland integration for QQNT (clipboard bridge)",
   "plugins": [
     {
       "id": "core",

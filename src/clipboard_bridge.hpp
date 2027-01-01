@@ -18,14 +18,11 @@
 namespace clover_wayland {
 
 struct BridgeSnapshot {
-    bool          running{false};
-    bool          nativeActive{false};
-    bool          initFailed{false};
-    std::string   protocol;
-    std::string   lastError;
-    std::uint64_t copyCount{0};
-    std::uint64_t pasteCount{0};
-    std::string   lastCopyMimes;
+    bool        running{false};
+    bool        nativeActive{false};
+    bool        initFailed{false};
+    std::string protocol;
+    std::string lastError;
 };
 
 class ClipboardBridge final {
@@ -129,9 +126,6 @@ private:
     bool                    mInitFailed{false};
     std::string             mProtocolName{"none"};
     std::string             mLastError;
-    std::string             mLastCopyMimes;
-    std::atomic<std::uint64_t> mCopyCount{0};
-    std::atomic<std::uint64_t> mPasteCount{0};
 
     static constexpr std::size_t kMaxQqDisplays = 8;
     std::array<std::atomic<X11Display*>, kMaxQqDisplays> mQqDisplays{};

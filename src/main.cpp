@@ -31,11 +31,6 @@ namespace {
 using namespace clover_wayland;
 using CloverNT::Reflect::BridgeValue;
 
-bool EnvTruthy(const char* name) noexcept {
-    const char* v = std::getenv(name);
-    return v != nullptr && *v != '\0' && std::strcmp(v, "0") != 0;
-}
-
 std::string EnvString(const char* name) {
     const char* v = std::getenv(name);
     return v != nullptr ? std::string(v) : std::string{};
@@ -46,35 +41,22 @@ bool IsWrapperModuleName(const std::string_view baseName, const std::string_view
 }
 
 struct SessionEnvironment {
-    bool        envDisabled{false};
-    bool        envClipboardDisabled{false};
-    bool        envForceOnKde{false};
-    bool        envDebugLog{false};
     bool        isSubprocess{false};
     bool        isWaylandMain{false};
     bool        isKde{false};
-    std::string subprocessType;
     std::string ozonePlatform;
     std::string waylandDisplay;
     std::string x11Display;
-    std::string desktop;
 };
 
 SessionEnvironment DetectSessionEnvironment() {
     SessionEnvironment env;
-    env.envDisabled          = EnvTruthy("CLOVER_WAYLAND_DISABLE");
-    env.envClipboardDisabled = EnvTruthy("CLOVER_WAYLAND_CLIPBOARD_DISABLE") || EnvTruthy("QQ_CLIPBOARD_FIX_DISABLE");
-    env.envForceOnKde        = EnvTruthy("CLOVER_WAYLAND_FORCE") || EnvTruthy("QQ_CLIPBOARD_FIX_FORCE");
-    env.envDebugLog          = EnvTruthy("CLOVER_WAYLAND_DEBUG") || EnvTruthy("QQ_CLIPBOARD_DEBUG");
-    env.waylandDisplay       = EnvString("WAYLAND_DISPLAY");
-    env.x11Display           = EnvString("DISPLAY");
-    env.desktop              = EnvString("XDG_CURRENT_DESKTOP");
+    env.waylandDisplay = EnvString("WAYLAND_DISPLAY");
+    env.x11Display     = EnvString("DISPLAY");
 
+    const std::string desktop    = EnvString("XDG_CURRENT_DESKTOP");
     const std::string kdeSession = EnvString("KDE_FULL_SESSION");
-    env.isKde                    = (env.desktop.find("KDE") != std::string::npos) || !kdeSession.empty();
-    if (env.desktop.empty() && env.isKde) {
-        env.desktop = "KDE";
-    }
+    env.isKde                    = (desktop.find("KDE") != std::string::npos) || !kdeSession.empty();
 
     const int fd = ::open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
     if (fd >= 0) {
@@ -88,8 +70,7 @@ SessionEnvironment DetectSessionEnvironment() {
             for (ssize_t pos = 0; pos < n; pos += static_cast<ssize_t>(std::strlen(args + pos)) + 1) {
                 const char* a = args + pos;
                 if (std::strncmp(a, "--type=", 7) == 0) {
-                    env.isSubprocess   = true;
-                    env.subprocessType = a + 7;
+                    env.isSubprocess = true;
                     break;
                 }
                 if (std::strncmp(a, "--ozone-platform=", 17) == 0) {
@@ -112,14 +93,12 @@ SessionEnvironment DetectSessionEnvironment() {
 
 struct PluginSettings {
     bool clipboardEnabled{true};
-    bool forceOnKde{false};
     bool debugLog{false};
 };
 
 BridgeValue MakeDefaultsBridgeValue() {
     BridgeValue::Object obj;
     obj.emplace_back("clipboardEnabled", BridgeValue{true});
-    obj.emplace_back("forceOnKde", BridgeValue{false});
     obj.emplace_back("debugLog", BridgeValue{false});
     return BridgeValue{std::move(obj)};
 }
@@ -254,11 +233,9 @@ private:
             const BridgeValue defaults = MakeDefaultsBridgeValue();
             (void) mRawConfig->ensureDefaults(defaults);
             (void) mRawConfig->reload();
-            const BridgeValue all        = mRawConfig->getAll(&defaults);
-            mSettings.clipboardEnabled   = ReadBoolField(all, "clipboardEnabled", true);
-            mSettings.forceOnKde         = ReadBoolField(all, "forceOnKde", false);
-            mSettings.debugLog           = ReadBoolField(all, "debugLog", false);
-            mConfigFilePath              = mRawConfig->filePath().string();
+            const BridgeValue all      = mRawConfig->getAll(&defaults);
+            mSettings.clipboardEnabled = ReadBoolField(all, "clipboardEnabled", true);
+            mSettings.debugLog         = ReadBoolField(all, "debugLog", false);
         } catch (...) {
             logger().warn("Failed to load plugin config; using built-in defaults");
         }
@@ -301,15 +278,6 @@ private:
                                 }
                                 patchObj.emplace_back("clipboardEnabled", BridgeValue{val});
                             }
-                            if (const auto* f = partial.findField("forceOnKde");
-                                f != nullptr && std::holds_alternative<bool>(f->data)) {
-                                const bool val = std::get<bool>(f->data);
-                                if (val != mSettings.forceOnKde) {
-                                    mSettings.forceOnKde = val;
-                                    changed              = true;
-                                }
-                                patchObj.emplace_back("forceOnKde", BridgeValue{val});
-                            }
                             if (const auto* f = partial.findField("debugLog");
                                 f != nullptr && std::holds_alternative<bool>(f->data)) {
                                 const bool val = std::get<bool>(f->data);
@@ -338,30 +306,15 @@ private:
         }
     }
 
-    [[nodiscard]] bool effectiveDebugLocked() const noexcept {
-        return mSession.envDebugLog || mSettings.debugLog;
-    }
-
-    [[nodiscard]] bool effectiveForceOnKdeLocked() const noexcept {
-        return mSession.envForceOnKde || mSettings.forceOnKde;
-    }
-
     [[nodiscard]] bool shouldClipboardRunLocked() const noexcept {
-        if (mSession.envDisabled || mSession.envClipboardDisabled || !mSession.isWaylandMain ||
-            mSession.x11Display.empty()) {
+        if (!mSession.isWaylandMain || mSession.x11Display.empty() || mSession.isKde) {
             return false;
         }
-        if (!mSettings.clipboardEnabled) {
-            return false;
-        }
-        if (mSession.isKde && !effectiveForceOnKdeLocked()) {
-            return false;
-        }
-        return true;
+        return mSettings.clipboardEnabled;
     }
 
     void applyRuntimeConfigLocked(const bool waitForReady) {
-        const bool dbg = effectiveDebugLocked();
+        const bool dbg = mSettings.debugLog;
         logger().setMinLevel(dbg ? CloverNT::LogLevel::Debug : CloverNT::LogLevel::Info);
         mBridge.setDebug(dbg);
         mHooks.setDebug(dbg);
@@ -382,10 +335,8 @@ private:
             if (mBridge.snapshot().running) {
                 logger().info("Stopping Wayland clipboard bridge (disabled by config or session policy)");
                 mBridge.stop();
-            } else if (mSession.isKde && mSettings.clipboardEnabled && !effectiveForceOnKdeLocked()) {
+            } else if (mSession.isKde && mSettings.clipboardEnabled) {
                 logger().info("Clipboard bridge skipped on KDE Plasma (KWin/Klipper syncs XWayland natively)");
-            } else if (mSession.envDisabled || mSession.envClipboardDisabled) {
-                logger().info("Clipboard bridge disabled by environment variable");
             } else if (!mSettings.clipboardEnabled) {
                 logger().info("Clipboard bridge disabled in plugin settings");
             } else if (mSession.x11Display.empty()) {
@@ -397,17 +348,14 @@ private:
     [[nodiscard]] BridgeValue buildStatusLocked() const {
         const BridgeSnapshot snap        = mBridge.snapshot();
         const bool           shouldRun   = shouldClipboardRunLocked();
-        const bool           forceKde    = effectiveForceOnKdeLocked();
         std::string          bridgeState = "disabled";
 
-        if (mSession.envDisabled || mSession.envClipboardDisabled) {
-            bridgeState = "disabled_env";
-        } else if (!mSession.isWaylandMain || mSession.x11Display.empty()) {
+        if (!mSession.isWaylandMain || mSession.x11Display.empty()) {
             bridgeState = "unavailable";
+        } else if (mSession.isKde) {
+            bridgeState = "skipped_kde";
         } else if (!mSettings.clipboardEnabled) {
             bridgeState = "disabled";
-        } else if (mSession.isKde && !forceKde) {
-            bridgeState = "skipped_kde";
         } else if (snap.nativeActive) {
             bridgeState = "active";
         } else if (snap.initFailed) {
@@ -418,30 +366,16 @@ private:
 
         BridgeValue::Object obj;
         obj.emplace_back("clipboardEnabled", BridgeValue{mSettings.clipboardEnabled});
-        obj.emplace_back("forceOnKde", BridgeValue{mSettings.forceOnKde});
         obj.emplace_back("debugLog", BridgeValue{mSettings.debugLog});
 
-        obj.emplace_back("envDisabled", BridgeValue{mSession.envDisabled});
-        obj.emplace_back("envClipboardDisabled", BridgeValue{mSession.envClipboardDisabled});
-        obj.emplace_back("envForceOnKde", BridgeValue{mSession.envForceOnKde});
-        obj.emplace_back("envDebugLog", BridgeValue{mSession.envDebugLog});
-
         obj.emplace_back("isWaylandMain", BridgeValue{mSession.isWaylandMain});
-        obj.emplace_back("isKde", BridgeValue{mSession.isKde});
-        obj.emplace_back("desktop", BridgeValue{mSession.desktop});
         obj.emplace_back("ozonePlatform", BridgeValue{mSession.ozonePlatform});
-        obj.emplace_back("waylandDisplay", BridgeValue{mSession.waylandDisplay});
         obj.emplace_back("x11Display", BridgeValue{mSession.x11Display});
         obj.emplace_back("logFilePath", BridgeValue{mLogFilePath});
-        obj.emplace_back("configFilePath", BridgeValue{mConfigFilePath});
 
         obj.emplace_back("bridgeState", BridgeValue{bridgeState});
         obj.emplace_back("waylandProtocol", BridgeValue{snap.protocol});
         obj.emplace_back("lastError", BridgeValue{snap.lastError});
-        obj.emplace_back("hooksInstalled", BridgeValue{mHooks.isInstalled()});
-        obj.emplace_back("copyCount", BridgeValue{snap.copyCount});
-        obj.emplace_back("pasteCount", BridgeValue{snap.pasteCount});
-        obj.emplace_back("lastCopyMimes", BridgeValue{snap.lastCopyMimes});
         return BridgeValue{std::move(obj)};
     }
 
@@ -463,19 +397,18 @@ private:
         return mHooks.installForWrapper(&mBridge, mOwnerPlugin, baseName, fullPath, baseAddress, imageSize);
     }
 
-    mutable std::mutex                               mStateMutex;
-    SessionEnvironment                               mSession;
-    PluginSettings                                   mSettings;
-    std::string                                      mLogFilePath;
-    std::string                                      mConfigFilePath;
+    mutable std::mutex                                  mStateMutex;
+    SessionEnvironment                                  mSession;
+    PluginSettings                                      mSettings;
+    std::string                                         mLogFilePath;
     std::shared_ptr<CloverNT::Storage::RawPluginConfig> mRawConfig;
-    std::weak_ptr<CloverNT::Plugin::Plugin>          mOwnerPlugin;
-    CloverNT::Bridge::ScopedHandle                   mGetStatusRpc;
-    CloverNT::Bridge::ScopedHandle                   mUpdateConfigRpc;
-    CloverNT::Event::ScopedSubscription              mDllLoadSub;
-    CloverNT::Event::ScopedSubscription              mReadySub;
-    ClipboardBridge                                  mBridge;
-    X11SelectionHooks                                mHooks;
+    std::weak_ptr<CloverNT::Plugin::Plugin>             mOwnerPlugin;
+    CloverNT::Bridge::ScopedHandle                      mGetStatusRpc;
+    CloverNT::Bridge::ScopedHandle                      mUpdateConfigRpc;
+    CloverNT::Event::ScopedSubscription                 mDllLoadSub;
+    CloverNT::Event::ScopedSubscription                 mReadySub;
+    ClipboardBridge                                     mBridge;
+    X11SelectionHooks                                   mHooks;
 };
 
 } // namespace
