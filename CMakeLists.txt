@@ -58,8 +58,11 @@ set_target_properties(CloverWayland PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-target_include_directories(CloverWayland PRIVATE
+target_include_directories(CloverWayland SYSTEM PRIVATE
     "${CLOVERNT_SDK_INCLUDE}"
+)
+
+target_include_directories(CloverWayland PRIVATE
     "${GEN_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )

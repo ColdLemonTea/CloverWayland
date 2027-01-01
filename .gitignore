@@ -1,7 +1,11 @@
 build/
+build-cmake/
 cmake-build-*/
+dist/
 third_party/
 *.o
 *.so
 *.log
+*.tar.gz
+SHA256SUMS.txt
 .DS_Store

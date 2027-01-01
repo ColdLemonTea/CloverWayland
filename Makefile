@@ -58,7 +58,7 @@ CXXFLAGS := -std=c++23 -O2 -Wall -Wextra -Wpedantic \
             -nostdinc++ -isystem $(LIBCXX_ROOT)/include/c++/v1 \
             -D_LIBCPP_NO_AUTO_LINK -D_LIBCPP_DISABLE_VISIBILITY_ANNOTATIONS \
             -DCloverNT_SYSTEM_LINUX -DCloverNT_ARCH_X64 -DCloverNT_SYSTEM_POSIX \
-            -isystem $(CLOVERNT_SDK_INCLUDE) -I$(GEN_DIR) -Isrc
+            -isystem $(CLOVERNT_SDK_INCLUDE) -I$(GEN_DIR) -Isrc $(EXTRA_CXXFLAGS)
 
 LDFLAGS := -shared -nostdlib++ \
            -Wl,--exclude-libs,ALL \
@@ -71,7 +71,7 @@ LIBS := $(LIBCXX_ROOT)/lib/Release/libc++.a \
         $(LIBCXX_ROOT)/lib/Release/libc++abi.a \
         -lX11 -lwayland-client -lpthread -ldl -lm
 
-.PHONY: all clean test verify-abi install fetch-deps
+.PHONY: all clean test verify-elf verify-abi install fetch-deps
 
 all: $(TARGET)
 
@@ -120,13 +120,24 @@ $(TEST_BIN): tests/test_bridge.cpp $(COMMON_OBJS) $(PROTO_OBJS) $(LIBCXX_STAMP) 
 test: $(TEST_BIN)
 	./$(TEST_BIN)
 
-verify-abi: $(TARGET)
-	@python3 -c 'import subprocess, sys; \
-core = "$(CLOVERCORE_SO)"; \
+verify-elf: $(TARGET)
+	@python3 -c 'import re, subprocess; \
 plugin = "$(TARGET)"; \
 exp = {l.split()[-1] for l in subprocess.check_output(["nm", "-D", "--defined-only", plugin], text=True).splitlines() if l.strip()}; \
-assert "clovernt_plugin_load" in exp, f"Missing clovernt_plugin_load in exports: {exp}"; \
+assert exp == {"clovernt_plugin_load"}, f"Unexpected exported symbols: {sorted(exp)}"; \
+dyn = subprocess.check_output(["readelf", "-d", plugin], text=True); \
+needed = set(re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", dyn)); \
+allowed = {"libX11.so.6", "libwayland-client.so.0", "libm.so.6", "libgcc_s.so.1", "libc.so.6", "ld-linux-x86-64.so.2"}; \
+unexpected = needed - allowed; \
+assert not unexpected, f"Unexpected DT_NEEDED libraries: {sorted(unexpected)}"; \
 print("Plugin exports:", sorted(exp)); \
+print("Plugin DT_NEEDED:", sorted(needed)); \
+print("ELF verification PASSED")'
+
+verify-abi: verify-elf
+	@python3 -c 'import subprocess; \
+core = "$(CLOVERCORE_SO)"; \
+plugin = "$(TARGET)"; \
 core_defs = {l.split()[-1] for l in subprocess.check_output(["nm", "-D", "--defined-only", core], text=True).splitlines() if l.strip()}; \
 undefs = [l.split()[-1] for l in subprocess.check_output(["nm", "-D", "-u", plugin], text=True).splitlines() if l.strip()]; \
 clover_undefs = [s for s in undefs if "CloverNT" in s]; \
