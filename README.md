@@ -4,7 +4,7 @@ Linux x86_64 原生 Wayland 下的 [CloverNT](https://clovernt.github.io) 原生
 
 ## 当前功能
 
-### `wrapper.node` X11 ↔ Wayland 剪贴板桥接
+### 1. `wrapper.node` X11 ↔ Wayland 剪贴板桥接
 
 Linux QQ 在原生 Wayland 模式下，底层 `wrapper.node` 仍通过 Xlib 的 `CLIPBOARD` 选区处理部分复制/粘贴（尤其是右键复制图片与 QQ 私有格式），导致 QQ 与外部 Wayland 应用及剪贴板管理器无法互通。
 
@@ -14,6 +14,13 @@ Linux QQ 在原生 Wayland 模式下，底层 `wrapper.node` 仍通过 Xlib 的 
 - **原生 Wayland 协议**：优先绑定 `ext-data-control-v1`，合成器不支持时自动回退至 `wlr-data-control-unstable-v1`（适用于 Niri、Hyprland、Sway 等合成器；KDE Plasma 由 KWin/Klipper 原生同步，默认跳过）。
 - **完整格式保留**：双向保留图片（`image/png` 等）、文本（`UTF8_STRING` / `text/plain;charset=utf-8`）、文件列表（`text/uri-list` 与 `x-special/gnome-copied-files` 互转，跳过缺失缓存路径并移除干扰性的 `text/html`）及 QQ 私有格式（如 `QQ_Unicode_RichEdit_Format`、`QQ_MultiMsg_RichEdit_Format`）。
 - **安全可卸载**：独立工作线程与短命读写线程通过 `eventfd` 协作优雅退出，支持插件热卸载并恢复原始 `XErrorHandler`。
+
+### 2. CloverNT 原生设置页与实时开关
+
+插件采用 CloverNT `mixed` 结构（原生 C++ 子单元 `CloverWayland.so` + 零依赖 ESM 设置页 `renderer.js`），通过 `CloverNT::Bridge` 在 CloverNT 设置面板中提供：
+
+- **实时状态诊断**：展示当前桌面会话、`WAYLAND_DISPLAY` / `DISPLAY`、使用的 Wayland 协议、`wrapper.node` Hook 挂载状态，以及本次运行的复制/粘贴计数与最近同步的 MIME 类型名称（不记录剪贴板正文）；
+- **KDE 跳过说明与开关**：在 KDE Plasma 下明确提示 KWin/Klipper 原生同步原因，并可在界面中直接控制「Wayland 剪贴板桥接」「在 KDE 会话下强制启用」「详细调试日志」，变更立即生效并持久化保存到 `<clovernt_config_dir>/CloverWayland/config.json`。
 
 ## 环境要求
 
@@ -51,6 +58,8 @@ make install INSTALL_DIR=/path/to/clovernt/plugins/CloverWayland
 ```
 
 ## 环境变量与日志
+
+配置文件保存在 `<clovernt_config_dir>/CloverWayland/config.json`，可通过 CloverNT 设置页直接修改并实时生效；以下环境变量具有更高优先级，适合排查或脚本控制。
 
 运行日志默认写入 `<clovernt_logs_dir>/CloverWayland.log`（仅记录状态、MIME 名称与字节数，不记录剪贴板内容）。
 

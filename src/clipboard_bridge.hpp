@@ -17,6 +17,17 @@
 
 namespace clover_wayland {
 
+struct BridgeSnapshot {
+    bool          running{false};
+    bool          nativeActive{false};
+    bool          initFailed{false};
+    std::string   protocol;
+    std::string   lastError;
+    std::uint64_t copyCount{0};
+    std::uint64_t pasteCount{0};
+    std::string   lastCopyMimes;
+};
+
 class ClipboardBridge final {
 public:
     ClipboardBridge() = default;
@@ -29,6 +40,7 @@ public:
     void setDebug(bool debug) noexcept;
 
     [[nodiscard]] bool start();
+    void               waitUntilInitialized(int timeoutMs) noexcept;
     void               stop() noexcept;
 
     // Called from QQ threads via X11 selection hooks (must be lock-light and safe).
@@ -37,8 +49,9 @@ public:
     [[nodiscard]] X11Window onXGetSelectionOwner() noexcept;
     [[nodiscard]] bool      onXConvertSelection(const PasteRequest& req) noexcept;
 
-    [[nodiscard]] bool isQqDisplay(X11Display* dpy) const noexcept;
-    [[nodiscard]] bool isNativeActive() const noexcept { return mNativeActive.load(std::memory_order_acquire); }
+    [[nodiscard]] bool           isQqDisplay(X11Display* dpy) const noexcept;
+    [[nodiscard]] bool           isNativeActive() const noexcept { return mNativeActive.load(std::memory_order_acquire); }
+    [[nodiscard]] BridgeSnapshot snapshot() const;
 
 private:
     struct CachedItem {
@@ -94,9 +107,10 @@ private:
     void          rememberQqDisplay(X11Display* dpy) noexcept;
 
     void log(LogSeverity sev, std::string_view msg) const;
+    void markInitialized(bool ok, std::string protocol, std::string error) noexcept;
 
-    LogCallback mLogger;
-    bool        mDebug{false};
+    LogCallback       mLogger;
+    std::atomic<bool> mDebug{false};
 
     int mWakePipe[2] = {-1, -1};
     int mStopEventFd{-1};
@@ -108,6 +122,16 @@ private:
     std::atomic<X11Atom>      mClipboardAtom{kX11AtomNone};
     std::atomic<X11Window>    mProxyWindow{kX11None};
     std::atomic<X11Display*>  mBridgeDisplay{nullptr};
+
+    mutable std::mutex      mStatusMutex;
+    std::condition_variable mInitCv;
+    bool                    mInitDone{false};
+    bool                    mInitFailed{false};
+    std::string             mProtocolName{"none"};
+    std::string             mLastError;
+    std::string             mLastCopyMimes;
+    std::atomic<std::uint64_t> mCopyCount{0};
+    std::atomic<std::uint64_t> mPasteCount{0};
 
     static constexpr std::size_t kMaxQqDisplays = 8;
     std::array<std::atomic<X11Display*>, kMaxQqDisplays> mQqDisplays{};

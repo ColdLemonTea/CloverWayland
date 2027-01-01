@@ -44,8 +44,38 @@ void ClipboardBridge::setLogger(LogCallback logger) {
 }
 
 void ClipboardBridge::setDebug(const bool debug) noexcept {
-    mDebug = debug;
+    mDebug.store(debug, std::memory_order_release);
     mX11.setDebug(debug);
+}
+
+void ClipboardBridge::markInitialized(const bool ok, std::string protocol, std::string error) noexcept {
+    {
+        std::lock_guard lock(mStatusMutex);
+        mInitDone     = true;
+        mInitFailed   = !ok;
+        mProtocolName = std::move(protocol);
+        mLastError    = std::move(error);
+    }
+    mInitCv.notify_all();
+}
+
+void ClipboardBridge::waitUntilInitialized(const int timeoutMs) noexcept {
+    std::unique_lock lock(mStatusMutex);
+    mInitCv.wait_for(lock, std::chrono::milliseconds(timeoutMs), [this]() { return mInitDone; });
+}
+
+BridgeSnapshot ClipboardBridge::snapshot() const {
+    BridgeSnapshot snap;
+    snap.running      = mRunning.load(std::memory_order_acquire);
+    snap.nativeActive = mNativeActive.load(std::memory_order_acquire);
+    snap.copyCount    = mCopyCount.load(std::memory_order_relaxed);
+    snap.pasteCount   = mPasteCount.load(std::memory_order_relaxed);
+    std::lock_guard lock(mStatusMutex);
+    snap.initFailed    = mInitFailed;
+    snap.protocol      = mProtocolName;
+    snap.lastError     = mLastError;
+    snap.lastCopyMimes = mLastCopyMimes;
+    return snap;
 }
 
 void ClipboardBridge::log(const LogSeverity sev, const std::string_view msg) const {
@@ -65,6 +95,13 @@ bool ClipboardBridge::start() {
     mClipboardAtom.store(kX11AtomNone, std::memory_order_release);
     mProxyWindow.store(kX11None, std::memory_order_release);
     mBridgeDisplay.store(nullptr, std::memory_order_release);
+    {
+        std::lock_guard lock(mStatusMutex);
+        mInitDone     = false;
+        mInitFailed   = false;
+        mProtocolName = "none";
+        mLastError.clear();
+    }
 
     if (::pipe2(mWakePipe, O_CLOEXEC | O_NONBLOCK) < 0) {
         log(LogSeverity::Error, "Failed to create wake pipe for clipboard bridge");
@@ -149,6 +186,12 @@ void ClipboardBridge::stop() noexcept {
         ::close(mWakePipe[1]);
         mWakePipe[1] = -1;
     }
+
+    {
+        std::lock_guard lock(mStatusMutex);
+        mInitDone     = false;
+        mProtocolName = "none";
+    }
 }
 
 void ClipboardBridge::wake() noexcept {
@@ -231,6 +274,7 @@ bool ClipboardBridge::onXConvertSelection(const PasteRequest& req) noexcept {
         }
     }
     if (queued) {
+        mPasteCount.fetch_add(1, std::memory_order_relaxed);
         wake();
     }
     return queued;
@@ -502,7 +546,7 @@ bool ClipboardBridge::filesExist() {
     bool ok = true;
     for (const auto& path: paths) {
         if (::access(path.c_str(), R_OK) != 0) {
-            if (mDebug) {
+            if (mDebug.load(std::memory_order_relaxed)) {
                 log(LogSeverity::Debug, "Copied file missing on disk, skipping file URI offer: " + path);
             }
             ok = false;
@@ -565,13 +609,19 @@ void ClipboardBridge::onQqCopy(const std::uint32_t generation) {
     if (mWayland.setSource(offer) == 0) {
         const auto elapsedMs =
                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        const std::string joined = offer.join();
+        mCopyCount.fetch_add(1, std::memory_order_relaxed);
+        {
+            std::lock_guard lock(mStatusMutex);
+            mLastCopyMimes = joined;
+        }
         char prefix[128];
         std::snprintf(prefix,
                       sizeof(prefix),
                       "QQ copied -> Wayland (%zu formats cached in %lld ms): ",
                       mCache.size(),
                       static_cast<long long>(elapsedMs));
-        log(LogSeverity::Info, std::string(prefix) + offer.join());
+        log(LogSeverity::Info, std::string(prefix) + joined);
     }
 }
 
@@ -690,7 +740,7 @@ void ClipboardBridge::handlePasteRequest(const PasteRequest& req) {
     const std::string mime = targetName.empty() ? std::string{} : mimeForTarget(mCurrentOffer->mimes, targetName, toGnome);
     const int         fd   = mime.empty() ? -1 : mWayland.receive(mCurrentOffer, mime);
     if (fd < 0) {
-        if (mDebug) {
+        if (mDebug.load(std::memory_order_relaxed)) {
             log(LogSeverity::Debug, "QQ paste " + (targetName.empty() ? "?" : targetName) + ": unavailable on Wayland");
         }
         mX11.refuse(req);
@@ -738,7 +788,7 @@ void ClipboardBridge::finishReads() {
         } else if (j->toGnome) {
             const std::string gnome = urisToGnome(j->data.data(), j->data.size());
             mX11.reply(j->req, j->req.target, 8, gnome.data(), static_cast<long>(gnome.size()));
-            if (mDebug) {
+            if (mDebug.load(std::memory_order_relaxed)) {
                 char buf[256];
                 std::snprintf(buf,
                               sizeof(buf),
@@ -750,7 +800,7 @@ void ClipboardBridge::finishReads() {
             }
         } else {
             mX11.reply(j->req, j->req.target, 8, j->data.data(), static_cast<long>(j->data.size()));
-            if (mDebug) {
+            if (mDebug.load(std::memory_order_relaxed)) {
                 char buf[256];
                 std::snprintf(buf,
                               sizeof(buf),
@@ -771,6 +821,7 @@ void ClipboardBridge::workerMain() {
     const int xfd = mX11.open();
     if (xfd < 0) {
         log(LogSeverity::Warn, "Cannot connect to X11; Wayland clipboard bridge inactive");
+        markInitialized(false, "none", "Failed to connect to XWayland (DISPLAY)");
         return;
     }
     mBridgeDisplay.store(mX11.display(), std::memory_order_release);
@@ -779,12 +830,14 @@ void ClipboardBridge::workerMain() {
     if (wfd < 0) {
         mBridgeDisplay.store(nullptr, std::memory_order_release);
         mX11.close();
+        markInitialized(false, "none", "Compositor does not expose ext-data-control-v1 or wlr-data-control-unstable-v1");
         return;
     }
 
     mProxyWindow.store(mX11.proxyWindow(), std::memory_order_release);
     mClipboardAtom.store(mX11.clipboardAtom(), std::memory_order_release);
     mNativeActive.store(true, std::memory_order_release);
+    markInitialized(true, mWayland.protocolName(), {});
 
     {
         char buf[160];
@@ -826,6 +879,7 @@ void ClipboardBridge::workerMain() {
         if (wl_display_dispatch_pending(wdpy) < 0 || (pfds[0].revents & (POLLERR | POLLHUP)) || !mWayland.hasDevice()) {
             log(LogSeverity::Warn, "Wayland data-control connection lost; falling back to X11 clipboard");
             mNativeActive.store(false, std::memory_order_release);
+            markInitialized(false, "none", "Wayland data-control connection lost");
             break;
         }
 

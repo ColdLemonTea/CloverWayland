@@ -53,14 +53,15 @@ jobs:
             ~/.cache/libcxx-build/${{ env.LIBCXX_VERSION }}-x64-__Cr
           key: clover-deps-${{ env.CLOVERCORE_REF }}-${{ env.LIBCXX_VERSION }}
 
-      - name: Validate manifest
+      - name: Validate manifest and renderer script
         run: |
           jq -e '
             .name == "CloverWayland" and
-            .type == "native" and
-            .platform == "linux" and
-            .entry == "CloverWayland.so"
+            .type == "mixed" and
+            (.plugins | any(.id == "core" and .type == "native" and .platform == "linux" and .entry == "CloverWayland.so")) and
+            (.plugins | any(.id == "ui" and .type == "js" and .format == "esm" and .rendererEntry == "renderer.js"))
           ' clover.json
+          node --input-type=module --check < ui/renderer.js
 
       - name: Build, verify ELF, and run tests (Makefile)
         run: |
@@ -88,6 +89,7 @@ jobs:
         run: |
           mkdir -p dist/CloverWayland
           install -m 0644 clover.json LICENSE README.md dist/CloverWayland/
+          install -m 0644 ui/renderer.js dist/CloverWayland/renderer.js
           install -m 0755 build/CloverWayland.so dist/CloverWayland/CloverWayland.so
           tar -C dist -czf CloverWayland-linux-x64.tar.gz CloverWayland
           sha256sum CloverWayland-linux-x64.tar.gz > SHA256SUMS.txt

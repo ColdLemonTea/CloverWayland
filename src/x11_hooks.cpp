@@ -221,6 +221,14 @@ void X11SelectionHooks::setLogger(LogCallback logger) {
     gHookLogger = std::move(logger);
 }
 
+void X11SelectionHooks::setDebug(const bool debug) noexcept {
+    {
+        std::lock_guard lock(mMutex);
+        mDebug = debug;
+    }
+    gDebug.store(debug, std::memory_order_release);
+}
+
 bool X11SelectionHooks::isInstalled() const noexcept {
     std::lock_guard lock(mMutex);
     return mInstalled;

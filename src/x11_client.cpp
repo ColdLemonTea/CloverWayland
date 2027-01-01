@@ -232,7 +232,7 @@ auto X11BridgeClient::fetch(const X11Window owner, const X11Atom target, const i
         }
     }
 
-    if (mDebug) {
+    if (mDebug.load(std::memory_order_relaxed)) {
         const auto elapsedMs =
                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
         const std::string name = atomName(target);

@@ -26,7 +26,7 @@ public:
     X11SelectionHooks& operator=(const X11SelectionHooks&) = delete;
 
     void setLogger(LogCallback logger);
-    void setDebug(bool debug) noexcept { mDebug = debug; }
+    void setDebug(bool debug) noexcept;
 
     [[nodiscard]] bool isInstalled() const noexcept;
 

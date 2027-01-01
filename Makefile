@@ -124,7 +124,10 @@ verify-elf: $(TARGET)
 	@python3 -c 'import re, subprocess; \
 plugin = "$(TARGET)"; \
 exp = {l.split()[-1] for l in subprocess.check_output(["nm", "-D", "--defined-only", plugin], text=True).splitlines() if l.strip()}; \
-assert exp == {"clovernt_plugin_load"}, f"Unexpected exported symbols: {sorted(exp)}"; \
+assert "clovernt_plugin_load" in exp, f"Missing clovernt_plugin_load: {sorted(exp)}"; \
+allowed_exp = {"clovernt_plugin_load", "_ZTIN8CloverNT14ErrorExceptionE", "_ZTSN8CloverNT14ErrorExceptionE"}; \
+unexpected_exp = exp - allowed_exp; \
+assert not unexpected_exp, f"Unexpected exported symbols: {sorted(unexpected_exp)}"; \
 dyn = subprocess.check_output(["readelf", "-d", plugin], text=True); \
 needed = set(re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", dyn)); \
 allowed = {"libX11.so.6", "libwayland-client.so.0", "libm.so.6", "libgcc_s.so.1", "libc.so.6", "ld-linux-x86-64.so.2"}; \
@@ -149,6 +152,7 @@ print("ABI verification PASSED (100% CloverNT symbol match against CloverCore.so
 install: $(TARGET) verify-abi
 	install -d "$(INSTALL_DIR)"
 	install -m 0644 clover.json "$(INSTALL_DIR)/clover.json"
+	install -m 0644 ui/renderer.js "$(INSTALL_DIR)/renderer.js"
 	install -m 0755 $(TARGET) "$(INSTALL_DIR)/CloverWayland.so"
 
 clean:

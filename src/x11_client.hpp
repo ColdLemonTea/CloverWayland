@@ -2,6 +2,7 @@
 
 #include "bridge_internal.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -33,7 +34,7 @@ public:
     X11BridgeClient& operator=(const X11BridgeClient&) = delete;
 
     void setLogger(LogCallback logger);
-    void setDebug(bool debug) noexcept { mDebug = debug; }
+    void setDebug(bool debug) noexcept { mDebug.store(debug, std::memory_order_release); }
     void setIsQqDisplayFn(IsQqDisplayFn fn);
 
     [[nodiscard]] int open();
@@ -70,9 +71,9 @@ private:
     void notify(const PasteRequest& req, X11Atom property);
     void log(LogSeverity sev, std::string_view msg) const;
 
-    LogCallback   mLogger;
-    IsQqDisplayFn mIsQqDisplay;
-    bool          mDebug{false};
+    LogCallback       mLogger;
+    IsQqDisplayFn     mIsQqDisplay;
+    std::atomic<bool> mDebug{false};
 
     X11Display* mDisplay{nullptr};
     X11Window   mBridgeWin{kX11None};
