@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(CloverWayland VERSION 0.1.0 LANGUAGES C CXX)
+project(CloverWayland VERSION 0.2.0 LANGUAGES C CXX)
 
 if(NOT UNIX OR APPLE)
     message(FATAL_ERROR "CloverWayland only supports Linux x86_64")
@@ -10,7 +10,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-set(CLOVERCORE_REF "febaa549a3421434eea6aa54661acdbf83a14f2d" CACHE STRING "CloverCore commit for matching ABI headers")
+set(CLOVERCORE_REF "690c7b62966c0e3184003a4d89251109ecb46094" CACHE STRING "CloverCore commit for matching ABI headers")
 set(LIBCXX_ROOT "$ENV{HOME}/.cache/libcxx-build/v22.1.8-x64-__Cr" CACHE PATH "Path to CloverNT __Cr libc++ bundle")
 set(CLOVERNT_SDK_INCLUDE "$ENV{HOME}/.cache/clovernt-sdk/${CLOVERCORE_REF}/include" CACHE PATH "Path to CloverCore API headers")
 
